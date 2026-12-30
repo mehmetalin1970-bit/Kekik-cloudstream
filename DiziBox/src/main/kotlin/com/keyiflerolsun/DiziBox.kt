@@ -24,7 +24,6 @@ class DiziBox : MainAPI() {
     override val hasQuickSearch = false
     override val supportedTypes = setOf(TvType.TvSeries)
 
-    // Cloudflare ayarları
     override var sequentialMainPage = true
     override var sequentialMainPageDelay = 50L
     override var sequentialMainPageScrollDelay = 50L
@@ -43,20 +42,17 @@ class DiziBox : MainAPI() {
         "dbxu" to "1722403730363"
     )
 
-    // URL düzenleme
     private fun absoluteUrl(url: String?): String? {
         if (url.isNullOrBlank()) return null
         return fixUrl(url)
     }
 
-    // HTTP isteği
     private suspend fun getRequest(url: String) = app.get(
         url,
         cookies = requestCookies,
         interceptor = interceptor
     )
 
-    // Cloudflare interceptor
     class CloudflareInterceptor(
         private val cloudflareKiller: CloudflareKiller
     ) : Interceptor {
@@ -81,7 +77,6 @@ class DiziBox : MainAPI() {
         }
     }
 
-    // Ana sayfa kategorileri
     override val mainPage = mainPageOf(
         "${mainUrl}/dizi-arsivi/page/SAYFA/?ulke[]=turkiye&yil=&imdb" to "Yerli",
         "${mainUrl}/dizi-arsivi/page/SAYFA/?tur[0]=aile&yil&imdb" to "Aile",
@@ -110,13 +105,16 @@ class DiziBox : MainAPI() {
         "${mainUrl}/dizi-arsivi/page/SAYFA/?tur[0]=yarisma&yil&imdb" to "Yarışma"
     )
 
-    // Ana sayfa yükleme
     override suspend fun getMainPage(
         page: Int,
         request: MainPageRequest
     ): HomePageResponse {
 
-        val url = request.data.replace("SAYFA", page.toString())
+        val url: String = request.data.replace(
+            "SAYFA",
+            page.toString()
+        )
+
         val document = getRequest(url).document
 
         val home: List<SearchResponse> = document
@@ -128,26 +126,30 @@ class DiziBox : MainAPI() {
         return newHomePageResponse(request.name, home)
     }
 
-    // Dizi kartı
     private fun Element.toMainPageResult(): SearchResponse? {
 
-        val title = this.selectFirst("h3 a")
+        val title: String = this.selectFirst("h3 a")
             ?.text()
             ?.trim()
             ?.takeIf { it.isNotBlank() }
             ?: return null
 
-        val href = absoluteUrl(
-            this.selectFirst("h3 a")?.attr("href")
-        ) ?: return null
+        val rawHref: String? = this.selectFirst("h3 a")
+            ?.attr("href")
 
-        val posterUrl = absoluteUrl(
-            this.selectFirst("img")?.let {
-                it.attr("data-src").ifBlank {
-                    it.attr("src")
-                }
+        val href: String = rawHref?.let {
+            fixUrl(it)
+        } ?: return null
+
+        val rawPoster: String? = this.selectFirst("img")?.let {
+            it.attr("data-src").ifBlank {
+                it.attr("src")
             }
-        )
+        }
+
+        val posterUrl: String? = rawPoster?.let {
+            if (it.isNotBlank()) fixUrl(it) else null
+        }
 
         return newTvSeriesSearchResponse(
             title,
@@ -158,8 +160,9 @@ class DiziBox : MainAPI() {
         }
     }
 
-    // Arama
-    override suspend fun search(query: String): List<SearchResponse> {
+    override suspend fun search(
+        query: String
+    ): List<SearchResponse> {
 
         val document = getRequest(
             "${mainUrl}/?s=${query}"
@@ -176,33 +179,37 @@ class DiziBox : MainAPI() {
         query: String
     ): List<SearchResponse> = search(query)
 
-    // Dizi detayları
-    override suspend fun load(url: String): LoadResponse? {
+    override suspend fun load(
+        url: String
+    ): LoadResponse? {
 
         val document = getRequest(url).document
 
-        val title = document
+        val title: String = document
             .selectFirst("div.tv-overview h1 a")
             ?.text()
             ?.trim()
             ?.takeIf { it.isNotBlank() }
             ?: return null
 
-        val poster = absoluteUrl(
-            document.selectFirst("div.tv-overview figure img")
-                ?.let {
-                    it.attr("data-src").ifBlank {
-                        it.attr("src")
-                    }
+        val rawPoster: String? = document
+            .selectFirst("div.tv-overview figure img")
+            ?.let {
+                it.attr("data-src").ifBlank {
+                    it.attr("src")
                 }
-        )
+            }
 
-        val description = document
+        val poster: String? = rawPoster?.let {
+            if (it.isNotBlank()) fixUrl(it) else null
+        }
+
+        val description: String? = document
             .selectFirst("div.tv-story p")
             ?.text()
             ?.trim()
 
-        val year = document
+        val year: Int? = document
             .selectFirst("a[href*='/yil/']")
             ?.text()
             ?.trim()
@@ -213,8 +220,7 @@ class DiziBox : MainAPI() {
             .map { it.text().trim() }
             .filter { it.isNotBlank() }
 
-        // Yeni Score API
-        val scoreText = document
+        val scoreText: String? = document
             .selectFirst("span.label-imdb b")
             ?.text()
             ?.trim()
@@ -222,7 +228,8 @@ class DiziBox : MainAPI() {
         val actors: List<Actor> = document
             .select("a[href*='/oyuncu/']")
             .mapNotNull { element ->
-                val actorName = element.text().trim()
+                val actorName: String = element.text().trim()
+
                 if (actorName.isBlank()) {
                     null
                 } else {
@@ -230,43 +237,52 @@ class DiziBox : MainAPI() {
                 }
             }
 
-        val trailer = absoluteUrl(
-            document.selectFirst("div.tv-overview iframe")
-                ?.attr("src")
-        )
+        val rawTrailer: String? = document
+            .selectFirst("div.tv-overview iframe")
+            ?.attr("src")
 
-        // Bölümler
+        val trailer: String? = rawTrailer?.let {
+            if (it.isNotBlank()) fixUrl(it) else null
+        }
+
         val episodeList = mutableListOf<Episode>()
 
         document.select("div#seasons-list a").forEach { seasonElement ->
 
-            val epUrl = absoluteUrl(
-                seasonElement.attr("href")
-            ) ?: return@forEach
+            // Nullable tipi açıkça tanımlandı.
+            val rawEpUrl: String? = seasonElement.attr("href")
+
+            val epUrl: String = rawEpUrl?.let {
+                if (it.isNotBlank()) fixUrl(it) else null
+            } ?: return@forEach
 
             val epDoc = getRequest(epUrl).document
 
             epDoc.select("article.grid-box").forEach ep@ { epElem ->
 
-                val epTitle = epElem
+                val epTitle: String = epElem
                     .selectFirst("div.post-title a")
                     ?.text()
                     ?.trim()
                     ?: return@ep
 
-                val epHref = absoluteUrl(
-                    epElem.selectFirst("div.post-title a")
-                        ?.attr("href")
-                ) ?: return@ep
+                // Nullable tipi açıkça tanımlandı.
+                val rawEpHref: String? = epElem
+                    .selectFirst("div.post-title a")
+                    ?.attr("href")
 
-                val epSeason = Regex(
+                val epHref: String = rawEpHref?.let {
+                    if (it.isNotBlank()) fixUrl(it) else null
+                } ?: return@ep
+
+                val epSeason: Int = Regex(
                     """(\d+)\. ?Sezon"""
                 ).find(epTitle)
                     ?.groupValues
                     ?.getOrNull(1)
                     ?.toIntOrNull() ?: 1
 
-                val epEpisode = Regex(
+                val epEpisode: Int? = Regex(
                     """(\d+)\. ?Bölüm"""
                 ).find(epTitle)
                     ?.groupValues
@@ -294,9 +310,7 @@ class DiziBox : MainAPI() {
             this.year = year
             this.tags = tags
 
-            // Eski rating yerine yeni score
             addScore(scoreText)
-
             addActors(actors)
 
             if (trailer != null) {
@@ -305,7 +319,6 @@ class DiziBox : MainAPI() {
         }
     }
 
-    // Player iframe yükleme
     private suspend fun iframeDecode(
         data: String,
         iframe: String,
@@ -313,7 +326,8 @@ class DiziBox : MainAPI() {
         callback: (ExtractorLink) -> Unit
     ): Boolean {
 
-        val fixedIframe = absoluteUrl(iframe) ?: return false
+        val fixedIframe: String = absoluteUrl(iframe)
+            ?: return false
 
         if (fixedIframe.isBlank()) return false
 
@@ -328,12 +342,14 @@ class DiziBox : MainAPI() {
             )
             true
         } catch (e: Exception) {
-            Log.e("DZBX", "Extractor hatası: ${e.message}")
+            Log.e(
+                "DZBX",
+                "Extractor hatası: ${e.message}"
+            )
             false
         }
     }
 
-    // Video bağlantıları
     override suspend fun loadLinks(
         data: String,
         isCasting: Boolean,
@@ -345,17 +361,19 @@ class DiziBox : MainAPI() {
 
         val document = getRequest(data).document
 
-        val iframe = absoluteUrl(
-            document.selectFirst("div#video-area iframe")
-                ?.attr("src")
-        ) ?: return false
+        val rawIframe: String? = document
+            .selectFirst("div#video-area iframe")
+            ?.attr("src")
+
+        val iframe: String = rawIframe?.let {
+            if (it.isNotBlank()) fixUrl(it) else null
+        } ?: return false
 
         Log.d("DZBX", "Ana iframe » $iframe")
 
         val loaded = mutableSetOf<String>()
         var success = false
 
-        // Ana player
         if (loaded.add(iframe)) {
             if (
                 iframeDecode(
@@ -369,22 +387,26 @@ class DiziBox : MainAPI() {
             }
         }
 
-        // Alternatif player bağlantıları
         document.select("div.video-toolbar option[value]").forEach {
 
-            val altLink = absoluteUrl(
-                it.attr("value")
-            ) ?: return@forEach
+            val rawAltLink: String? = it.attr("value")
+
+            val altLink: String = rawAltLink?.let {
+                if (it.isNotBlank()) fixUrl(it) else null
+            } ?: return@forEach
 
             if (!loaded.add(altLink)) return@forEach
 
             try {
                 val subDoc = getRequest(altLink).document
 
-                val subIframe = absoluteUrl(
-                    subDoc.selectFirst("div#video-area iframe")
-                        ?.attr("src")
-                ) ?: return@forEach
+                val rawSubIframe: String? = subDoc
+                    .selectFirst("div#video-area iframe")
+                    ?.attr("src")
+
+                val subIframe: String = rawSubIframe?.let {
+                    if (it.isNotBlank()) fixUrl(it) else null
+                } ?: return@forEach
 
                 if (!loaded.add(subIframe)) return@forEach
 
