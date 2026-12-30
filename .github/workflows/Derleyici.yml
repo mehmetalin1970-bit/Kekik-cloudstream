@@ -53,7 +53,7 @@ jobs:
         run: |
           cd "$GITHUB_WORKSPACE/src"
           chmod +x gradlew
-          ./gradlew make makePluginsJson
+          ./gradlew make makePluginsJson --stacktrace --info
 
           find . -type f -path "*/build/*.cs3" \
             -exec cp -t "$GITHUB_WORKSPACE/builds" {} +
