@@ -62,7 +62,7 @@ subprojects {
                 jvmTarget.set(
                     org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11
                 )
-                freeCompilerArgs.add("-Xsuppress-warning=DEPRECATION")
+                freeCompilerArgs.add("-Xwarning-level=DEPRECATION:disabled")
                 
                 freeCompilerArgs.addAll(
                     listOf(
