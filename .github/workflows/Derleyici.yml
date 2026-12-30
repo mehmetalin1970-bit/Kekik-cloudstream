@@ -25,12 +25,12 @@ jobs:
 
     steps:
       - name: Kaynak Depoyu Kontrol Et
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           path: src
 
       - name: Builds Dalını Kontrol Et
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: builds
           path: builds
