@@ -1,3 +1,4 @@
+
 // ! Bu araç @keyiflerolsun tarafından | @KekikAkademi için yazılmıştır.
 
 package com.keyiflerolsun
@@ -43,13 +44,15 @@ open class CizgiDuo : ExtractorApi() {
         ).find(encrypted)?.groupValues?.get(1)
             ?: throw ErrorLoadingException("m3u link not found")
 
-        newExtractorLink(
-            source = this.name,
-            name = this.name,
-            url = m3uLink,
-            referer = url,
-            quality = Qualities.Unknown.value,
-            type = ExtractorLinkType.M3U8
-        ).also(callback)
+        callback.invoke(
+            newExtractorLink(
+                source = this.name,
+                name = this.name,
+                url = m3uLink,
+                type = ExtractorLinkType.M3U8
+            ) {
+                this.referer = url
+            }
+        )
     }
 }
