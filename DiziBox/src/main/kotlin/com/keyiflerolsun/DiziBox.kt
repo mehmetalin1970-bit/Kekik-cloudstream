@@ -3,7 +3,6 @@
 
 package com.keyiflerolsun
 
-import android.util.Base64
 import android.util.Log
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
@@ -11,8 +10,8 @@ import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.utils.*
 import com.lagradost.cloudstream3.LoadResponse.Companion.addActors
 import com.lagradost.cloudstream3.LoadResponse.Companion.addTrailer
+import com.lagradost.cloudstream3.LoadResponse.Companion.addScore
 import com.lagradost.cloudstream3.network.CloudflareKiller
-import com.lagradost.cloudstream3.utils.StringUtils.decodeUri
 import okhttp3.Interceptor
 import okhttp3.Response
 
@@ -44,19 +43,26 @@ class DiziBox : MainAPI() {
         "dbxu" to "1722403730363"
     )
 
-    private fun getRequest(url: String) = app.get(
+    // URL düzenleme
+    private fun absoluteUrl(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        return fixUrl(url)
+    }
+
+    // HTTP isteği
+    private suspend fun getRequest(url: String) = app.get(
         url,
         cookies = requestCookies,
         interceptor = interceptor
     )
 
+    // Cloudflare interceptor
     class CloudflareInterceptor(
         private val cloudflareKiller: CloudflareKiller
     ) : Interceptor {
 
         override fun intercept(chain: Interceptor.Chain): Response {
-            val request = chain.request()
-            val response = chain.proceed(request)
+            val response = chain.proceed(chain.request())
 
             val doc = Jsoup.parse(
                 response.peekBody(1024 * 1024).string()
@@ -67,6 +73,7 @@ class DiziBox : MainAPI() {
                     "Güvenlik taramasından geçiriliyorsunuz. Lütfen bekleyiniz.."
                 )
             ) {
+                response.close()
                 return cloudflareKiller.intercept(chain)
             }
 
@@ -74,6 +81,7 @@ class DiziBox : MainAPI() {
         }
     }
 
+    // Ana sayfa kategorileri
     override val mainPage = mainPageOf(
         "${mainUrl}/dizi-arsivi/page/SAYFA/?ulke[]=turkiye&yil=&imdb" to "Yerli",
         "${mainUrl}/dizi-arsivi/page/SAYFA/?tur[0]=aile&yil&imdb" to "Aile",
@@ -102,6 +110,7 @@ class DiziBox : MainAPI() {
         "${mainUrl}/dizi-arsivi/page/SAYFA/?tur[0]=yarisma&yil&imdb" to "Yarışma"
     )
 
+    // Ana sayfa yükleme
     override suspend fun getMainPage(
         page: Int,
         request: MainPageRequest
@@ -110,28 +119,33 @@ class DiziBox : MainAPI() {
         val url = request.data.replace("SAYFA", page.toString())
         val document = getRequest(url).document
 
-        val home = document
+        val home: List<SearchResponse> = document
             .select("article.detailed-article")
-            .mapNotNull { it.toMainPageResult() }
+            .mapNotNull { element ->
+                element.toMainPageResult()
+            }
 
         return newHomePageResponse(request.name, home)
     }
 
+    // Dizi kartı
     private fun Element.toMainPageResult(): SearchResponse? {
 
-        val title = selectFirst("h3 a")
+        val title = this.selectFirst("h3 a")
             ?.text()
             ?.trim()
             ?.takeIf { it.isNotBlank() }
             ?: return null
 
-        val href = fixUrlNull(
-            selectFirst("h3 a")?.attr("href")
+        val href = absoluteUrl(
+            this.selectFirst("h3 a")?.attr("href")
         ) ?: return null
 
-        val posterUrl = fixUrlNull(
-            selectFirst("img")?.let {
-                it.attr("data-src").ifBlank { it.attr("src") }
+        val posterUrl = absoluteUrl(
+            this.selectFirst("img")?.let {
+                it.attr("data-src").ifBlank {
+                    it.attr("src")
+                }
             }
         )
 
@@ -144,6 +158,7 @@ class DiziBox : MainAPI() {
         }
     }
 
+    // Arama
     override suspend fun search(query: String): List<SearchResponse> {
 
         val document = getRequest(
@@ -152,13 +167,16 @@ class DiziBox : MainAPI() {
 
         return document
             .select("article.detailed-article")
-            .mapNotNull { it.toMainPageResult() }
+            .mapNotNull { element ->
+                element.toMainPageResult()
+            }
     }
 
     override suspend fun quickSearch(
         query: String
     ): List<SearchResponse> = search(query)
 
+    // Dizi detayları
     override suspend fun load(url: String): LoadResponse? {
 
         val document = getRequest(url).document
@@ -170,10 +188,12 @@ class DiziBox : MainAPI() {
             ?.takeIf { it.isNotBlank() }
             ?: return null
 
-        val poster = fixUrlNull(
+        val poster = absoluteUrl(
             document.selectFirst("div.tv-overview figure img")
                 ?.let {
-                    it.attr("data-src").ifBlank { it.attr("src") }
+                    it.attr("data-src").ifBlank {
+                        it.attr("src")
+                    }
                 }
         )
 
@@ -188,38 +208,39 @@ class DiziBox : MainAPI() {
             ?.trim()
             ?.toIntOrNull()
 
-        val tags = document
+        val tags: List<String> = document
             .select("a[href*='/tur/']")
             .map { it.text().trim() }
             .filter { it.isNotBlank() }
 
-        val rating = document
+        // Yeni Score API
+        val scoreText = document
             .selectFirst("span.label-imdb b")
             ?.text()
             ?.trim()
-            ?.toRatingInt()
 
-        val actors = document
+        val actors: List<Actor> = document
             .select("a[href*='/oyuncu/']")
-            .mapNotNull {
-                it.text().trim().takeIf { actorName ->
-                    actorName.isNotBlank()
-                }?.let { actorName ->
+            .mapNotNull { element ->
+                val actorName = element.text().trim()
+                if (actorName.isBlank()) {
+                    null
+                } else {
                     Actor(actorName)
                 }
             }
 
-        val trailer = document
-            .selectFirst("div.tv-overview iframe")
-            ?.attr("src")
-            ?.takeIf { it.isNotBlank() }
-            ?.let { fixUrlNull(it) }
+        val trailer = absoluteUrl(
+            document.selectFirst("div.tv-overview iframe")
+                ?.attr("src")
+        )
 
+        // Bölümler
         val episodeList = mutableListOf<Episode>()
 
         document.select("div#seasons-list a").forEach { seasonElement ->
 
-            val epUrl = fixUrlNull(
+            val epUrl = absoluteUrl(
                 seasonElement.attr("href")
             ) ?: return@forEach
 
@@ -233,7 +254,7 @@ class DiziBox : MainAPI() {
                     ?.trim()
                     ?: return@ep
 
-                val epHref = fixUrlNull(
+                val epHref = absoluteUrl(
                     epElem.selectFirst("div.post-title a")
                         ?.attr("href")
                 ) ?: return@ep
@@ -272,7 +293,9 @@ class DiziBox : MainAPI() {
             this.plot = description
             this.year = year
             this.tags = tags
-            this.rating = rating
+
+            // Eski rating yerine yeni score
+            addScore(scoreText)
 
             addActors(actors)
 
@@ -282,6 +305,7 @@ class DiziBox : MainAPI() {
         }
     }
 
+    // Player iframe yükleme
     private suspend fun iframeDecode(
         data: String,
         iframe: String,
@@ -289,24 +313,27 @@ class DiziBox : MainAPI() {
         callback: (ExtractorLink) -> Unit
     ): Boolean {
 
-        // Not: Player iframe çözümleme işlemi güvenli ve desteklenen
-        // extractor mekanizmaları üzerinden yapılmalıdır.
-        val fixedIframe = fixUrlNull(iframe) ?: return false
+        val fixedIframe = absoluteUrl(iframe) ?: return false
 
         if (fixedIframe.isBlank()) return false
 
-        Log.d("DZBX", "Player iframe bulundu: $fixedIframe")
+        Log.d("DZBX", "Player iframe » $fixedIframe")
 
-        loadExtractor(
-            fixedIframe,
-            "${mainUrl}/",
-            subtitleCallback,
-            callback
-        )
-
-        return true
+        return try {
+            loadExtractor(
+                fixedIframe,
+                "${mainUrl}/",
+                subtitleCallback,
+                callback
+            )
+            true
+        } catch (e: Exception) {
+            Log.e("DZBX", "Extractor hatası: ${e.message}")
+            false
+        }
     }
 
+    // Video bağlantıları
     override suspend fun loadLinks(
         data: String,
         isCasting: Boolean,
@@ -318,19 +345,18 @@ class DiziBox : MainAPI() {
 
         val document = getRequest(data).document
 
-        val iframe = fixUrlNull(
+        val iframe = absoluteUrl(
             document.selectFirst("div#video-area iframe")
                 ?.attr("src")
         ) ?: return false
 
-        Log.d("DZBX", "iframe » $iframe")
+        Log.d("DZBX", "Ana iframe » $iframe")
 
         val loaded = mutableSetOf<String>()
         var success = false
 
-        if (iframe !in loaded) {
-            loaded.add(iframe)
-
+        // Ana player
+        if (loaded.add(iframe)) {
             if (
                 iframeDecode(
                     data,
@@ -343,36 +369,43 @@ class DiziBox : MainAPI() {
             }
         }
 
+        // Alternatif player bağlantıları
         document.select("div.video-toolbar option[value]").forEach {
 
-            val altLink = fixUrlNull(
+            val altLink = absoluteUrl(
                 it.attr("value")
             ) ?: return@forEach
 
-            if (altLink in loaded) return@forEach
+            if (!loaded.add(altLink)) return@forEach
 
-            loaded.add(altLink)
+            try {
+                val subDoc = getRequest(altLink).document
 
-            val subDoc = getRequest(altLink).document
+                val subIframe = absoluteUrl(
+                    subDoc.selectFirst("div#video-area iframe")
+                        ?.attr("src")
+                ) ?: return@forEach
 
-            val subIframe = fixUrlNull(
-                subDoc.selectFirst("div#video-area iframe")
-                    ?.attr("src")
-            ) ?: return@forEach
+                if (!loaded.add(subIframe)) return@forEach
 
-            if (subIframe in loaded) return@forEach
+                Log.d("DZBX", "Alternatif iframe » $subIframe")
 
-            loaded.add(subIframe)
+                if (
+                    iframeDecode(
+                        data,
+                        subIframe,
+                        subtitleCallback,
+                        callback
+                    )
+                ) {
+                    success = true
+                }
 
-            if (
-                iframeDecode(
-                    data,
-                    subIframe,
-                    subtitleCallback,
-                    callback
+            } catch (e: Exception) {
+                Log.e(
+                    "DZBX",
+                    "Alternatif player hatası: ${e.message}"
                 )
-            ) {
-                success = true
             }
         }
 
