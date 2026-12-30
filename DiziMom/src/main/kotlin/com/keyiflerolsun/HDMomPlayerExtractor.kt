@@ -1,3 +1,4 @@
+
 // ! Bu araç @keyiflerolsun tarafından | @KekikAkademi için yazılmıştır.
 
 package com.keyiflerolsun
@@ -11,29 +12,54 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 
 open class HDMomPlayer : ExtractorApi() {
-    override val name            = "HDMomPlayer"
-    override val mainUrl         = "https://hdmomplayer.com"
+    override val name = "HDMomPlayer"
+    override val mainUrl = "https://hdmomplayer.com"
     override val requiresReferer = true
 
-    override suspend fun getUrl(url: String, referer: String?, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit) {
-        val m3uLink:String?
-        val extRef  = referer ?: ""
-        val iSource = app.get(url, referer=extRef).text
+    override suspend fun getUrl(
+        url: String,
+        referer: String?,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit
+    ) {
+        val extRef = referer ?: ""
+        val iSource = app.get(url, referer = extRef).text
 
-        val bePlayer = Regex("""bePlayer\('([^']+)',\s*'(\{[^}]+\})'\);""").find(iSource)?.groupValues
+        val m3uLink: String?
+
+        val bePlayer = Regex(
+            """bePlayer\('([^']+)',\s*'(\{[^}]+\})'\);"""
+        ).find(iSource)?.groupValues
+
         if (bePlayer != null) {
             val bePlayerPass = bePlayer[1]
             val bePlayerData = bePlayer[2]
-            val encrypted    = AesHelper.cryptoAESHandler(bePlayerData, bePlayerPass.toByteArray(), false)?.replace("\\", "") ?: throw ErrorLoadingException("failed to decrypt")
+
+            val encrypted = AesHelper.cryptoAESHandler(
+                bePlayerData,
+                bePlayerPass.toByteArray(),
+                false
+            )?.replace("\\", "")
+                ?: throw ErrorLoadingException("failed to decrypt")
+
             Log.d("Kekik_${this.name}", "encrypted » $encrypted")
 
-            m3uLink = Regex("""video_location":"([^"]+)""").find(encrypted)?.groupValues?.get(1)
-        } else {
-            m3uLink = Regex("""file:"([^"]+)""").find(iSource)?.groupValues?.get(1)
+            m3uLink = Regex(
+                """video_location":"([^"]+)"""
+            ).find(encrypted)?.groupValues?.get(1)
 
-            val trackStr = Regex("""tracks:\[([^]]+)""").find(iSource)?.groupValues?.get(1)
+        } else {
+            m3uLink = Regex(
+                """file:"([^"]+)"""
+            ).find(iSource)?.groupValues?.get(1)
+
+            val trackStr = Regex(
+                """tracks:\[([^]]+)"""
+            ).find(iSource)?.groupValues?.get(1)
+
             if (trackStr != null) {
-                val tracks:List<Track> = jacksonObjectMapper().readValue("[${trackStr}]")
+                val tracks: List<Track> =
+                    jacksonObjectMapper().readValue("[${trackStr}]")
 
                 for (track in tracks) {
                     if (track.file == null || track.label == null) continue
@@ -42,30 +68,43 @@ open class HDMomPlayer : ExtractorApi() {
                     subtitleCallback.invoke(
                         SubtitleFile(
                             lang = track.label,
-                            url  = fixUrl(mainUrl + track.file)
+                            url = fixUrl(mainUrl + track.file)
                         )
                     )
                 }
             }
         }
 
+        val videoUrl = m3uLink
+            ?: throw ErrorLoadingException("m3u link not found")
+
         callback.invoke(
-            ExtractorLink(
-                source  = this.name,
-                name    = this.name,
-                url     = m3uLink ?: throw ErrorLoadingException("m3u link not found"),
-                referer = url,
-                quality = Qualities.Unknown.value,
-                isM3u8  = true
-            )
+            newExtractorLink(
+                source = name,
+                name = name,
+                url = videoUrl,
+                type = INFER_TYPE
+            ) {
+                this.referer = url
+                this.quality = Qualities.Unknown.value
+            }
         )
     }
 
     data class Track(
-        @JsonProperty("file")     val file: String?,
-        @JsonProperty("label")    val label: String?,
-        @JsonProperty("kind")     val kind: String?,
-        @JsonProperty("language") val language: String?,
-        @JsonProperty("default")  val default: String?
+        @JsonProperty("file")
+        val file: String?,
+
+        @JsonProperty("label")
+        val label: String?,
+
+        @JsonProperty("kind")
+        val kind: String?,
+
+        @JsonProperty("language")
+        val language: String?,
+
+        @JsonProperty("default")
+        val default: String?
     )
 }
