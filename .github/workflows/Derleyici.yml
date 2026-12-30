@@ -1,9 +1,8 @@
-# Bu araç @keyiflerolsun tarafından | @KekikAkademi için yazılmıştır.
 name: CloudStream Derleyici
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 on:
   workflow_dispatch:
@@ -17,46 +16,64 @@ on:
       - "**/*.png"
       - "**/*.py"
 
+permissions:
+  contents: write
+
 jobs:
   CloudStreamDerleyici:
     runs-on: ubuntu-latest
-    steps:
-      - name: "'src' Depo Kontrolü"
-        uses: actions/checkout@v4.2.2
-        with:
-          path: "src"
 
-      - name: "'build' Depo Kontrolü"
-        uses: actions/checkout@v4.2.2
+    steps:
+      - name: Kaynak Depoyu Kontrol Et
+        uses: actions/checkout@v4
         with:
-          ref: "builds"
-          path: "builds"
+          path: src
+
+      - name: Builds Dalını Kontrol Et
+        uses: actions/checkout@v4
+        with:
+          ref: builds
+          path: builds
 
       - name: Eski Derlemeleri Temizle
-        run: rm $GITHUB_WORKSPACE/builds/*.cs3 || true
+        run: |
+          find "$GITHUB_WORKSPACE/builds" \
+            -maxdepth 1 -name "*.cs3" -delete
 
       - name: JDK 17 Ayarla
-        uses: actions/setup-java@v4.6.0
+        uses: actions/setup-java@v4
         with:
-          distribution: adopt
+          distribution: temurin
           java-version: 17
 
       - name: Android SDK Ayarla
-        uses: android-actions/setup-android@v3.2.2
+        uses: android-actions/setup-android@v3
 
       - name: Eklentileri Derle
         run: |
-          cd $GITHUB_WORKSPACE/src
+          cd "$GITHUB_WORKSPACE/src"
           chmod +x gradlew
           ./gradlew make makePluginsJson
-          cp **/build/*.cs3 $GITHUB_WORKSPACE/builds
-          cp build/plugins.json $GITHUB_WORKSPACE/builds
 
-      # - name: Derlemeleri Yükle
-      #   run: |
-      #     cd $GITHUB_WORKSPACE/builds
-      #     git config --local user.email "actions@github.com"
-      #     git config --local user.name "GitHub Actions"
-      #     git add .
-      #     git commit --amend -m "$GITHUB_SHA 'nın Derlenmesi" || exit 0   # eğer commit edilecek bir şey yoksa hata verme
-      #     git push --force
+          find . -type f -path "*/build/*.cs3" \
+            -exec cp -t "$GITHUB_WORKSPACE/builds" {} +
+
+          cp build/plugins.json "$GITHUB_WORKSPACE/builds/"
+
+      - name: Derlemeleri Builds Dalına Yükle
+        run: |
+          cd "$GITHUB_WORKSPACE/builds"
+
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "Yeni derleme bulunamadı."
+            exit 0
+          fi
+
+          git commit -m "CloudStream eklentileri otomatik derlendi"
+          git push origin builds
