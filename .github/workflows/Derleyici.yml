@@ -53,7 +53,20 @@ jobs:
         run: |
           cd "$GITHUB_WORKSPACE/src"
           chmod +x gradlew
-          ./gradlew make makePluginsJson --stacktrace --info --console=plain
+
+          set +e
+          ./gradlew make makePluginsJson --console=plain 2>&1 | tee build.log
+          BUILD_STATUS=${PIPESTATUS[0]}
+
+          echo ""
+          echo "========== KOTLIN HATALARI =========="
+
+          grep -E "^e: file:|^e: " build.log | head -80 || true
+
+          echo "====================================="
+
+          exit $BUILD_STATUS
+
 
           find . -type f -path "*/build/*.cs3" \
             -exec cp -t "$GITHUB_WORKSPACE/builds" {} +
