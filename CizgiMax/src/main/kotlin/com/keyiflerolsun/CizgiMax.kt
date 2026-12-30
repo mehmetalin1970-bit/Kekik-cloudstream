@@ -1,3 +1,4 @@
+
 // ! Bu araç @keyiflerolsun tarafından | @KekikAkademi için yazılmıştır.
 
 package com.keyiflerolsun
@@ -40,15 +41,15 @@ class CizgiMax : MainAPI() {
     }
 
     private fun Element.toSearchResult(): SearchResponse? {
-        val title = selectFirst("h2.truncate")
+        val title = this.selectFirst("h2.truncate")
             ?.text()?.trim() ?: return null
 
         val href = fixUrlNull(
-            selectFirst("div.poster-subject a")?.attr("href")
+            this.selectFirst("div.poster-subject a")?.attr("href")
         ) ?: return null
 
         val posterUrl = fixUrlNull(
-            selectFirst("div.poster-media img")?.attr("data-src")
+            this.selectFirst("div.poster-media img")?.attr("data-src")
         )
 
         return newTvSeriesSearchResponse(
@@ -95,20 +96,22 @@ class CizgiMax : MainAPI() {
             ?.text() ?: return null
 
         val poster = fixUrlNull(
-            document.selectFirst("img.series-profile-thumb")?.attr("src")
+            document.selectFirst("img.series-profile-thumb")
+                ?.attr("src")
         ) ?: return null
 
-        val description = document.selectFirst("p#tv-series-desc")
-            ?.text()?.trim()
+        val description = document.selectFirst(
+            "p#tv-series-desc"
+        )?.text()?.trim()
 
-        val tags = document.select("div.genre-item a")
-            .map { it.text().trim() }
+        val tags = document.select(
+            "div.genre-item a"
+        ).map {
+            it.text().trim()
+        }
 
-        // Yeni Cloudstream score API
         val score = document.selectFirst("div.color-imdb")
-            ?.text()?.trim()
-            ?.replace(",", ".")
-            ?.toDoubleOrNull()
+            ?.text()?.trim()?.let { Score.from10(it) }
 
         val episodes = document.select(
             "div.asisotope div.ajax_post"
@@ -120,14 +123,16 @@ class CizgiMax : MainAPI() {
                 it.selectFirst("a")?.attr("href")
             ) ?: return@mapNotNull null
 
-            val epEpisode = Regex("""(\d+)\.Bölüm""")
-                .find(epName)?.groupValues?.get(1)?.toIntOrNull()
+            val epEpisode = Regex(
+                """(\d+)\.Bölüm"""
+            ).find(epName)?.groupValues?.get(1)?.toIntOrNull()
 
             val seasonName = it.selectFirst("span.season-name")
                 ?.text()?.trim() ?: ""
 
-            val epSeason = Regex("""(\d+)\.Sezon""")
-                .find(seasonName)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+            val epSeason = Regex(
+                """(\d+)\.Sezon"""
+            ).find(seasonName)?.groupValues?.get(1)?.toIntOrNull() ?: 1
 
             newEpisode(epHref) {
                 this.name = epName
@@ -145,11 +150,7 @@ class CizgiMax : MainAPI() {
             this.posterUrl = poster
             this.plot = description
             this.tags = tags
-
-            // Eski rating yerine score
-            this.score = score?.let {
-                (it * 1000).toInt()
-            }
+            this.score = score
         }
     }
 
